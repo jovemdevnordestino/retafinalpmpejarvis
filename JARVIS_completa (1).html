@@ -1,0 +1,1396 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S. — Assistente pessoal</title>
+<style>
+  html, body { margin:0; height:100%; background:#000308; overflow:hidden;
+    font-family:system-ui,Arial,sans-serif; color:#5ef; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #painel { position:fixed; bottom:12px; left:12px; z-index:2; width: min(340px, calc(100vw - 48px));
+    max-height: calc(100vh - 24px); overflow:auto; padding:12px;
+    background:rgba(0,16,26,.92); border:1px solid #2cf; border-radius:10px;
+    display:flex; flex-direction:column; gap:8px; font-size:13px; transition:opacity .4s;
+    box-shadow:0 0 24px rgba(0,190,255,.12); backdrop-filter:blur(8px); }
+  #painel.idle { opacity:0; pointer-events:none; }
+  #painel.oculto { display:none; }
+  button, select { background:#00121c; color:#5ef; border:1px solid #2cf;
+    border-radius:6px; padding:7px 9px; font-size:13px; cursor:pointer; }
+  button:hover { background:#002233; }
+  button:focus-visible, input:focus-visible { outline:2px solid #8ef; outline-offset:2px; }
+  button.ativo { background:#073344; border-color:#7ff; box-shadow:0 0 12px rgba(40,210,255,.2); }
+  input[type=range] { width:100%; accent-color:#2cf; }
+  input[type=text] { box-sizing:border-box; width:100%; min-width:0; background:#00121c; color:#dffaff;
+    border:1px solid #17647b; border-radius:6px; padding:9px; font-size:13px; }
+  #status { font-size:12px; opacity:.9; min-height:16px; }
+  .dica { font-size:11px; opacity:.65; line-height:1.45; }
+  .grupo { display:flex; gap:7px; }
+  .grupo > button { flex:1; }
+  .tituloSecao { color:#a6eaff; font:11px monospace; letter-spacing:1.4px; margin-top:4px; }
+  #conversa { display:flex; flex-direction:column; gap:6px; max-height:150px; overflow:auto;
+    padding:7px; border:1px solid rgba(40,210,255,.2); border-radius:6px; background:rgba(0,5,12,.55); }
+  .msg { font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+  .msg strong { color:#a9f3ff; }
+  .msg.usuario strong { color:#ffc777; }
+  #acaoPendente { display:none; padding:8px; border:1px solid rgba(40,210,255,.35); border-radius:6px; }
+  #acaoPendente p { margin:0 0 7px; font-size:12px; }
+  #inicio { text-align:center; padding:20px; }
+  @media (max-width:520px) {
+    #painel { bottom:8px; left:8px; width:min(320px, calc(100vw - 32px)); max-height:52vh; }
+    #inicio h1 { font-size:22px; }
+  }
+  #inicio { position:fixed; inset:0; z-index:5; background:rgba(0,6,12,.95);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+  #inicio h1 { font-size:26px; margin:0 0 6px; font-weight:600; letter-spacing:6px; }
+  #inicio button { font-size:16px; padding:12px 22px; }
+  #inicio p { margin:0; font-size:12px; opacity:.6; max-width:360px; text-align:center; }
+
+  /* Mini-player compacto e arrastável (fallback) */
+  #miniFallback { display:none; position:fixed; z-index:20; right:18px; bottom:18px;
+    width:290px; height:285px; max-width:calc(100vw - 24px); max-height:calc(100vh - 24px);
+    flex-direction:column; overflow:hidden; border:1px solid rgba(40,210,255,.75);
+    border-radius:12px; background:rgba(0,10,18,.96); box-shadow:0 0 28px rgba(0,190,255,.22);
+    backdrop-filter:blur(10px); }
+  #miniFallback.aberto { display:flex; }
+  #miniFallbackHeader { min-height:38px; display:flex; align-items:center; justify-content:space-between;
+    gap:8px; padding:4px 7px 4px 12px; border-bottom:1px solid rgba(40,210,255,.25);
+    cursor:move; user-select:none; touch-action:none; }
+  #miniFallbackHeader strong { font:600 11px monospace; letter-spacing:1px; white-space:nowrap; }
+  #miniFallbackHeader strong span { opacity:.55; }
+  #miniFallback .miniBotoes { display:flex; gap:4px; }
+  #miniFallback button { padding:4px 7px; min-width:25px; font-size:11px; }
+  #miniFallback canvas { display:block; flex:1; width:100%; min-height:0; background:#000308; }
+  #miniFallbackStatus { min-height:25px; display:flex; align-items:center; justify-content:center;
+    border-top:1px solid rgba(40,210,255,.2); color:#9deeff; font:10px monospace; letter-spacing:1px; }
+  @media (max-width:520px) {
+    #miniFallback { right:8px; bottom:8px; width:250px; height:250px; }
+    #miniFallbackHeader { padding-left:8px; }
+    #miniFallback button { padding:4px 5px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="tela"></canvas>
+
+<div id="inicio">
+  <h1>J.A.R.V.I.S</h1>
+  <button id="btnIniciar">Abrir Claude e iniciar</button>
+  <button id="btnSoAvatar">Só o avatar</button>
+  <p>O navegador só abre a janela do Claude depois de um clique seu.</p>
+</div>
+
+<div id="painel">
+  <div class="grupo">
+    <button id="btnMic">Ativar microfone</button>
+    <button id="btnVoz">Ativar comandos de voz</button>
+  </div>
+  <button id="btnAba">Capturar áudio da aba / sistema</button>
+  <button id="btnClaude">Abrir Claude</button>
+  <button id="btnMiniPlayer">Abrir miniplayer flutuante</button>
+  <div class="tituloSecao">CONVERSA COM A J.A.R.V.I.S.</div>
+  <div id="conversa" aria-live="polite">
+    <div class="msg"><strong>J.A.R.V.I.S.:</strong> Sistemas iniciados. Ative os comandos de voz ou digite uma mensagem.</div>
+  </div>
+  <div id="acaoPendente">
+    <p id="acaoDescricao">Ação pronta.</p>
+    <button id="btnExecutarAcao" style="width:100%">Abrir link</button>
+  </div>
+  <div class="grupo">
+    <input id="comandoTexto" type="text" placeholder="Digite um comando..." autocomplete="off" aria-label="Mensagem para Jarvis">
+    <button id="btnEnviar" aria-label="Enviar mensagem">Enviar</button>
+  </div>
+  <label>Dispositivo de entrada
+    <select id="seletor" style="width:100%"></select>
+  </label>
+  <label>Sensibilidade: <span id="valSens"></span>
+    <input type="range" id="sens" min="1" max="40" step="0.5" value="10">
+  </label>
+  <div id="status">Aguardando...</div>
+  <div class="dica">F = tela cheia · H = esconder painel · Esc = mostrar painel<br>
+    O reconhecimento de voz depende do suporte do navegador. Use localhost ou HTTPS para liberar o microfone.</div>
+</div>
+
+<!-- Mini-player de reserva para navegadores sem Document Picture-in-Picture -->
+<div id="miniFallback" aria-label="Miniplayer da J.A.R.V.I.S." aria-hidden="true">
+  <div id="miniFallbackHeader">
+    <strong>J.A.R.V.I.S. <span> // MINI</span></strong>
+    <div class="miniBotoes">
+      <button id="miniFallbackVoz" title="Ativar/desativar comandos de voz">VOZ</button>
+      <button id="miniFallbackMic" title="Ativar/desativar microfone">MIC</button>
+      <button id="miniFallbackRetornar" title="Voltar ao painel">↗</button>
+      <button id="miniFallbackFechar" title="Fechar miniplayer">×</button>
+    </div>
+  </div>
+  <canvas id="miniFallbackCanvas" width="560" height="420"></canvas>
+  <div id="miniFallbackStatus">SISTEMA EM ESPERA</div>
+</div>
+
+<script>
+/* =========================================================
+   CONFIGURAÇÕES: mexa aqui
+   ========================================================= */
+const CONFIG = {
+  nome: 'J.A.R.V.I.S',       // nome mostrado no painel
+  corRGB: '40, 210, 255',    // cor principal (R, G, B). Dourado: '255, 190, 60'
+  corAlerta: '255, 170, 60', // cor de destaque (laranja)
+
+  aberturaMinima: 0.04,      // boca quase fechada
+  ataque: 0.35,              // rapidez ao abrir
+  soltura: 0.12,             // rapidez ao fechar (menor = mais suave)
+  limiarSilencio: 0.006,     // abaixo disso é silêncio
+
+  velocidadeAneis: 1,        // velocidade de giro dos anéis
+  mostrarPaineis: true,      // textos e dados nas laterais
+  mostrarGrade: true,        // grade do fundo
+  esconderPainelApos: 3000,  // ms sem mexer o mouse para o painel sumir
+
+  intervaloPiscadaMin: 2500,
+  intervaloPiscadaMax: 6000,
+  duracaoPiscada: 160,
+
+  urlClaude: 'https://claude.ai/new',
+  abrirClaudeEmJanela: true,
+  endpointIA: '' // opcional: URL do seu backend seguro que conversa com um modelo de IA
+};
+
+const cA = (a) => `rgba(${CONFIG.corRGB}, ${a})`;
+const cB = (a) => `rgba(${CONFIG.corAlerta}, ${a})`;
+const aleatorio = (min, max) => Math.random() * (max - min) + min;
+
+/* =========================================================
+   ELEMENTOS
+   ========================================================= */
+const cv = document.getElementById('tela');
+const ctx = cv.getContext('2d');
+const btnMic = document.getElementById('btnMic');
+const btnAba = document.getElementById('btnAba');
+const btnClaude = document.getElementById('btnClaude');
+const btnMiniPlayer = document.getElementById('btnMiniPlayer');
+const miniFallback = document.getElementById('miniFallback');
+const miniFallbackCanvas = document.getElementById('miniFallbackCanvas');
+const miniFallbackCtx = miniFallbackCanvas.getContext('2d');
+const miniFallbackStatus = document.getElementById('miniFallbackStatus');
+const seletor = document.getElementById('seletor');
+let janelaMiniPlayer = null;
+let canvasMiniPlayer = null;
+let contextoMiniPlayer = null;
+const sliderSens = document.getElementById('sens');
+const valSens = document.getElementById('valSens');
+const statusEl = document.getElementById('status');
+const painel = document.getElementById('painel');
+const inicio = document.getElementById('inicio');
+const setStatus = (t) => { statusEl.textContent = t; };
+
+function redimensionar() { cv.width = innerWidth; cv.height = innerHeight; }
+addEventListener('resize', redimensionar);
+redimensionar();
+
+/* Painel some sozinho quando o mouse fica parado */
+let timerPainel = null;
+function mostrarPainel() {
+  painel.classList.remove('idle');
+  clearTimeout(timerPainel);
+  timerPainel = setTimeout(() => painel.classList.add('idle'), CONFIG.esconderPainelApos);
+}
+document.addEventListener('mousemove', mostrarPainel);
+mostrarPainel();
+
+/* =========================================================
+   ABRIR O CLAUDE
+   ========================================================= */
+let janelaClaude = null;
+function abrirClaude() {
+  if (janelaClaude && !janelaClaude.closed) { janelaClaude.focus(); return; }
+  if (CONFIG.abrirClaudeEmJanela) {
+    const larg = 520;
+    const alt = Math.min(screen.availHeight, 860);
+    const esq = Math.max(0, screen.availWidth - larg);
+    janelaClaude = window.open(CONFIG.urlClaude, 'janelaClaude',
+      `popup=yes,width=${larg},height=${alt},left=${esq},top=0`);
+  } else {
+    janelaClaude = window.open(CONFIG.urlClaude, '_blank');
+  }
+  if (!janelaClaude) setStatus('O navegador bloqueou a janela. Permita pop-ups para este arquivo.');
+}
+document.getElementById('btnIniciar').addEventListener('click', () => {
+  abrirClaude();
+  inicio.style.display = 'none';
+});
+document.getElementById('btnSoAvatar').addEventListener('click', () => {
+  inicio.style.display = 'none';
+});
+btnClaude.addEventListener('click', abrirClaude);
+
+/* =========================================================
+   ÁUDIO
+   ========================================================= */
+let audioCtx = null, analisador = null, fonte = null, streamAtual = null;
+let buffer = null, freq = null;
+let entradaAtiva = false;
+
+function prepararAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analisador = audioCtx.createAnalyser();
+    analisador.fftSize = 1024;
+    analisador.smoothingTimeConstant = 0.6;
+    buffer = new Float32Array(analisador.fftSize);
+    freq = new Uint8Array(analisador.frequencyBinCount);
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function pararStreamAtual() {
+  if (fonte) { try { fonte.disconnect(); } catch (e) {} fonte = null; }
+  if (streamAtual) { streamAtual.getTracks().forEach(t => t.stop()); streamAtual = null; }
+  entradaAtiva = false;
+  if (btnMic) btnMic.textContent = 'Ativar microfone';
+}
+function usarStream(stream) {
+  pararStreamAtual();
+  streamAtual = stream;
+  fonte = audioCtx.createMediaStreamSource(stream);
+  fonte.connect(analisador);   // não vai para os alto-falantes: sem eco
+  entradaAtiva = true;
+}
+
+// Microfone ou dispositivo virtual, sem processamentos
+async function ativarMicrofone(deviceId) {
+  try {
+    prepararAudio();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      deviceId: deviceId ? { exact: deviceId } : undefined,
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false
+    }});
+    usarStream(stream);
+    await listarDispositivos();
+    const trilha = stream.getAudioTracks()[0];
+    const id = trilha.getSettings().deviceId;
+    if (id) seletor.value = id;
+    setStatus('Ouvindo: ' + trilha.label);
+  } catch (e) { setStatus('Erro: ' + e.message); }
+}
+
+// Áudio da aba ou do sistema (útil com fone de ouvido)
+async function capturarAba() {
+  try {
+    prepararAudio();
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false
+    }});
+    if (!stream.getAudioTracks().length) {
+      stream.getTracks().forEach(t => t.stop());
+      setStatus('Sem áudio: marque "Compartilhar áudio da guia".');
+      return;
+    }
+    stream.getVideoTracks().forEach(t => t.stop());
+    usarStream(new MediaStream(stream.getAudioTracks()));
+    setStatus('Ouvindo o áudio da aba/sistema');
+  } catch (e) { setStatus('Captura cancelada ou negada.'); }
+}
+
+async function listarDispositivos() {
+  const lista = await navigator.mediaDevices.enumerateDevices();
+  const atual = seletor.value;
+  seletor.innerHTML = '';
+  lista.filter(d => d.kind === 'audioinput').forEach((d, i) => {
+    const op = document.createElement('option');
+    op.value = d.deviceId;
+    op.textContent = d.label || ('Entrada de áudio ' + (i + 1));
+    seletor.appendChild(op);
+  });
+  if (atual) seletor.value = atual;
+}
+
+btnMic.addEventListener('click', () => {
+  if (entradaAtiva) {
+    pararStreamAtual();
+    setStatus('Microfone desligado.');
+  } else {
+    ativarMicrofone(seletor.value || undefined);
+  }
+});
+btnAba.addEventListener('click', capturarAba);
+seletor.addEventListener('change', () => ativarMicrofone(seletor.value));
+if (navigator.mediaDevices) {
+  navigator.mediaDevices.addEventListener('devicechange', listarDispositivos);
+  listarDispositivos();
+}
+
+/* =========================================================
+   VOLUME SUAVIZADO
+   ========================================================= */
+let nivel = 0;   // 0 a 1
+
+function atualizarNivel() {
+  let rms = 0;
+  if (analisador) {
+    analisador.getFloatTimeDomainData(buffer);
+    let soma = 0;
+    for (let i = 0; i < buffer.length; i++) soma += buffer[i] * buffer[i];
+    rms = Math.sqrt(soma / buffer.length);
+    analisador.getByteFrequencyData(freq);
+  }
+  if (rms < CONFIG.limiarSilencio) rms = 0;
+  const alvo = Math.min(1, rms * parseFloat(sliderSens.value));
+  const k = alvo > nivel ? CONFIG.ataque : CONFIG.soltura;   // abre rápido, fecha devagar
+  nivel += (alvo - nivel) * k;
+}
+sliderSens.addEventListener('input', () => { valSens.textContent = sliderSens.value; });
+valSens.textContent = sliderSens.value;
+
+/* =========================================================
+   PISCADA E OLHAR
+   ========================================================= */
+let proximaPiscada = performance.now() + 2000;
+let inicioPiscada = -1;
+function olhoAberto(agora) {
+  if (inicioPiscada < 0 && agora > proximaPiscada) inicioPiscada = agora;
+  if (inicioPiscada < 0) return 1;
+  const t = (agora - inicioPiscada) / CONFIG.duracaoPiscada;
+  if (t >= 2) {
+    inicioPiscada = -1;
+    proximaPiscada = agora + aleatorio(CONFIG.intervaloPiscadaMin, CONFIG.intervaloPiscadaMax);
+    return 1;
+  }
+  return Math.abs(t - 1);
+}
+let olharX = 0, olharY = 0, alvoOlhar = { x: 0, y: 0 }, proximoOlhar = 0;
+function atualizarOlhar(agora) {
+  if (agora > proximoOlhar) {
+    proximoOlhar = agora + aleatorio(1500, 4500);
+    alvoOlhar = { x: aleatorio(-0.4, 0.4), y: aleatorio(-0.25, 0.25) };
+  }
+  olharX += (alvoOlhar.x - olharX) * 0.08;
+  olharY += (alvoOlhar.y - olharY) * 0.08;
+}
+
+/* =========================================================
+   FUNDO: degradê e grade
+   ========================================================= */
+function desenharFundo(t) {
+  const w = cv.width, h = cv.height;
+  const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.7);
+  g.addColorStop(0, '#04202e');
+  g.addColorStop(0.5, '#021019');
+  g.addColorStop(1, '#000308');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  if (CONFIG.mostrarGrade) {
+    const passo = 48;
+    const desl = (t * 6) % passo;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = cA(0.05);
+    ctx.beginPath();
+    for (let x = -passo + desl; x < w; x += passo) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+    for (let y = -passo + desl; y < h; y += passo) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+    ctx.stroke();
+  }
+}
+
+/* =========================================================
+   ANÉIS, TICKS E BARRAS DE ÁUDIO
+   ========================================================= */
+function desenharAneis(cx, cy, R, t) {
+  const v = CONFIG.velocidadeAneis;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.shadowColor = cA(1);
+  ctx.shadowBlur = 10;
+
+  // Anel fino externo, fixo
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = cA(0.5);
+  ctx.beginPath();
+  ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Marcas (ticks) girando devagar
+  ctx.save();
+  ctx.rotate(t * 0.05 * v);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = cA(0.55);
+  ctx.beginPath();
+  for (let i = 0; i < 120; i++) {
+    const a = (i / 120) * Math.PI * 2;
+    const c = Math.cos(a), s = Math.sin(a);
+    const interno = R * 0.965;
+    const comp = i % 10 === 0 ? R * 0.05 : R * 0.022;
+    ctx.moveTo(c * interno, s * interno);
+    ctx.lineTo(c * (interno - comp), s * (interno - comp));
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Anel tracejado, gira para um lado
+  ctx.save();
+  ctx.rotate(t * 0.18 * v);
+  ctx.setLineDash([R * 0.08, R * 0.03, R * 0.02, R * 0.03]);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = cA(0.45);
+  ctx.beginPath();
+  ctx.arc(0, 0, R * 0.86, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Arcos grossos, giram para o outro lado e acendem com o som
+  ctx.save();
+  ctx.rotate(-t * 0.3 * v);
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = cA(0.35 + nivel * 0.6);
+  [[0.1, 0.9], [2.3, 0.7], [4.0, 1.1]].forEach(([ini, tam]) => {
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.78, ini, ini + tam);
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  // Arco de destaque em laranja, gira mais rápido
+  ctx.save();
+  ctx.rotate(t * 0.55 * v);
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = cB(0.6);
+  ctx.beginPath();
+  ctx.arc(0, 0, R * 0.7, 0, 0.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, R * 0.7, Math.PI, Math.PI + 0.25);
+  ctx.stroke();
+  ctx.restore();
+
+  // Anel interno fino
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = cA(0.3);
+  ctx.beginPath();
+  ctx.arc(0, 0, R * 0.68, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// Barras radiais que acompanham as frequências do áudio
+function desenharBarras(cx, cy, R, t) {
+  const N = 90;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-Math.PI / 2 + t * 0.03);
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = cA(1);
+  ctx.shadowBlur = 8;
+  for (let i = 0; i < N; i++) {
+    // espelha: o espectro vai nos dois lados do círculo
+    const metade = i < N / 2 ? i : N - 1 - i;
+    const bin = 2 + Math.floor((metade / (N / 2)) * 90);
+    const bruto = freq ? freq[bin] / 255 : 0;
+    const v = Math.max(0.03, bruto);
+    const a = (i / N) * Math.PI * 2;
+    const c = Math.cos(a), s = Math.sin(a);
+    const r0 = R * 1.02;
+    const r1 = r0 + v * R * 0.13 + 2;
+    ctx.strokeStyle = cA(0.35 + v * 0.65);
+    ctx.beginPath();
+    ctx.moveTo(c * r0, s * r0);
+    ctx.lineTo(c * r1, s * r1);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* =========================================================
+   ROSTO HOLOGRÁFICO (limpo)
+   k = metade da altura da cabeça
+   ========================================================= */
+function caminhoCabeca(k, J) {
+  ctx.beginPath();
+  ctx.moveTo(0, -k);
+  ctx.bezierCurveTo(0.42 * k, -1.0 * k, 0.68 * k, -0.7 * k, 0.66 * k, -0.35 * k);
+  ctx.bezierCurveTo(0.65 * k, -0.05 * k, 0.62 * k, 0.25 * k + J * 0.5, 0.54 * k, 0.42 * k + J * 0.7);
+  ctx.bezierCurveTo(0.48 * k, 0.7 * k + J * 0.85, 0.34 * k, 0.88 * k + J, 0.18 * k, 0.93 * k + J);
+  ctx.bezierCurveTo(0.12 * k, 0.97 * k + J, 0.06 * k, 1.0 * k + J, 0, 1.0 * k + J);
+  ctx.bezierCurveTo(-0.06 * k, 1.0 * k + J, -0.12 * k, 0.97 * k + J, -0.18 * k, 0.93 * k + J);
+  ctx.bezierCurveTo(-0.34 * k, 0.88 * k + J, -0.48 * k, 0.7 * k + J * 0.85, -0.54 * k, 0.42 * k + J * 0.7);
+  ctx.bezierCurveTo(-0.62 * k, 0.25 * k + J * 0.5, -0.65 * k, -0.05 * k, -0.66 * k, -0.35 * k);
+  ctx.bezierCurveTo(-0.68 * k, -0.7 * k, -0.42 * k, -1.0 * k, 0, -k);
+  ctx.closePath();
+}
+
+function desenharRosto(cx, cy, k, agora) {
+  const abertura = Math.min(1, CONFIG.aberturaMinima + nivel * (1 - CONFIG.aberturaMinima));
+  const gap = abertura * 0.22 * k;   // afastamento entre os lábios
+  const J = gap * 0.9;               // o queixo desce junto
+  const t = agora / 1000;
+  const flicker = Math.random() > 0.97 ? 0.75 : 1;   // tremida rara de holograma
+  const lw = Math.max(2, k * 0.012);
+
+  ctx.save();
+  ctx.translate(cx, cy - k * 0.1);
+  ctx.globalAlpha = flicker;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = cA(1);
+  ctx.fillStyle = cA(1);
+  ctx.shadowColor = cA(1);
+  ctx.shadowBlur = 14;
+  ctx.lineWidth = lw;
+
+  // Volume da cabeça, linhas de varredura e linhas de grade (efeito holograma)
+  caminhoCabeca(k, J);
+  ctx.save();
+  ctx.shadowBlur = 0;
+  const grad = ctx.createRadialGradient(0, -0.1 * k, 0.05 * k, 0, 0.05 * k, 1.1 * k);
+  grad.addColorStop(0, cA(0.2));
+  grad.addColorStop(0.7, cA(0.07));
+  grad.addColorStop(1, cA(0.02));
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.clip();
+
+  // Paralelos e meridianos (grade em volta da cabeça)
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = cA(0.1);
+  for (let j = -4; j <= 4; j++) {
+    ctx.beginPath();
+    ctx.ellipse(0, j * 0.22 * k, 0.7 * k, 0.1 * k, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 0.22 * k, k, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, 0.45 * k, k, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Linhas de varredura finas
+  ctx.strokeStyle = cA(0.06);
+  for (let y = -k; y < k * 1.3; y += 5) {
+    ctx.beginPath();
+    ctx.moveTo(-k, y);
+    ctx.lineTo(k, y);
+    ctx.stroke();
+  }
+  // Faixa de luz descendo pelo rosto
+  const faixa = ((t * 90) % (2.4 * k)) - k;
+  const gf = ctx.createLinearGradient(0, faixa - 0.1 * k, 0, faixa + 0.1 * k);
+  gf.addColorStop(0, cA(0));
+  gf.addColorStop(0.5, cA(0.22));
+  gf.addColorStop(1, cA(0));
+  ctx.fillStyle = gf;
+  ctx.fillRect(-k, faixa - 0.1 * k, 2 * k, 0.2 * k);
+  ctx.restore();
+
+  // Contorno da cabeça
+  caminhoCabeca(k, J);
+  ctx.lineWidth = lw * 1.2;
+  ctx.stroke();
+
+  // Olhos
+  const aberto = olhoAberto(agora);
+  const ey = -0.12 * k, ex = 0.28 * k, ew = 0.135 * k;
+  const eh = Math.max(0.006 * k, 0.062 * k * aberto);
+  [-1, 1].forEach((l) => {
+    const xc = l * ex, xi = xc - l * ew, xo = xc + l * ew;
+    const yi = ey + 0.012 * k, yo = ey - 0.012 * k;
+    const caminhoOlho = () => {
+      ctx.beginPath();
+      ctx.moveTo(xi, yi);
+      ctx.quadraticCurveTo(xc, ey - eh * 2, xo, yo);
+      ctx.quadraticCurveTo(xc, ey + eh * 1.5, xi, yi);
+      ctx.closePath();
+    };
+    caminhoOlho();
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = cA(0.12);
+    ctx.fill();
+    ctx.clip();
+    const ix = xc + olharX * ew * 0.45;
+    const iy = ey + olharY * eh * 0.5;
+    const ir = 0.05 * k;
+    const gi = ctx.createRadialGradient(ix, iy, ir * 0.1, ix, iy, ir);
+    gi.addColorStop(0, 'rgba(230, 252, 255, 1)');
+    gi.addColorStop(0.5, cA(0.95));
+    gi.addColorStop(1, cA(0.6));
+    ctx.fillStyle = gi;
+    ctx.beginPath();
+    ctx.arc(ix, iy, ir, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    caminhoOlho();
+    ctx.lineWidth = lw;
+    ctx.stroke();
+
+    // Sobrancelha simples, sobe um pouco com o volume
+    const by = -0.33 * k - nivel * 0.03 * k;
+    ctx.lineWidth = lw * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(l * 0.12 * k, by + 0.01 * k);
+    ctx.quadraticCurveTo(l * 0.28 * k, by - 0.05 * k, l * 0.45 * k, by + 0.03 * k);
+    ctx.stroke();
+  });
+
+  // Nariz: apenas uma linha e a base
+  ctx.lineWidth = lw * 0.8;
+  ctx.globalAlpha = flicker * 0.8;
+  ctx.beginPath();
+  ctx.moveTo(0.03 * k, -0.12 * k);
+  ctx.quadraticCurveTo(0.09 * k, 0.12 * k, 0.1 * k, 0.26 * k);
+  ctx.quadraticCurveTo(0, 0.33 * k, -0.1 * k, 0.26 * k);
+  ctx.stroke();
+  ctx.globalAlpha = flicker;
+
+  // Boca: abre com o volume
+  const my = 0.58 * k, mw = 0.215 * k, yc = my;
+  const topC = my - 0.006 * k;
+  const botC = my + gap + 0.01 * k;
+  ctx.beginPath();
+  ctx.moveTo(-mw, yc);
+  ctx.quadraticCurveTo(0, 2 * topC - yc - 0.02 * k, mw, yc);
+  ctx.quadraticCurveTo(0, 2 * botC - yc, -mw, yc);
+  ctx.closePath();
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(0, 12, 20, 0.9)';
+  ctx.fill();
+  ctx.fillStyle = cA(0.12 + abertura * 0.2);
+  ctx.fill();
+  ctx.restore();
+  ctx.lineWidth = lw * 1.1;
+  ctx.stroke();
+
+  // Lábio de baixo (contorno suave)
+  ctx.lineWidth = lw * 0.8;
+  ctx.globalAlpha = flicker * 0.6;
+  ctx.beginPath();
+  ctx.moveTo(-mw * 0.7, botC + 0.04 * k);
+  ctx.quadraticCurveTo(0, botC + 0.095 * k, mw * 0.7, botC + 0.04 * k);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/* =========================================================
+   PAINÉIS DE DADOS (HUD)
+   ========================================================= */
+let hexLinhas = [], ultimoHex = 0;
+let vozAtiva = false;
+function atualizarHex(agora) {
+  if (agora - ultimoHex < 180) return;
+  ultimoHex = agora;
+  hexLinhas = Array.from({ length: 9 }, () =>
+    Array.from({ length: 4 }, () =>
+      Math.floor(Math.random() * 65536).toString(16).toUpperCase().padStart(4, '0')
+    ).join(' ')
+  );
+
+}
+
+function barraHud(x, y, w, v, rotulo) {
+  ctx.font = '11px monospace';
+  ctx.fillStyle = cA(0.75);
+  ctx.fillText(rotulo, x, y - 5);
+  ctx.strokeStyle = cA(0.5);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, w, 8);
+  ctx.fillStyle = cA(0.7);
+  ctx.fillRect(x + 2, y + 2, Math.max(0, (w - 4) * v), 4);
+}
+
+function desenharPaineis(agora) {
+  if (!CONFIG.mostrarPaineis || cv.width < 900) return;
+  const w = cv.width, h = cv.height;
+  atualizarHex(agora);
+  ctx.save();
+  ctx.shadowColor = cA(1);
+  ctx.shadowBlur = 6;
+  ctx.textBaseline = 'alphabetic';
+
+  // Lado esquerdo
+  const xe = 40, ye = 90;
+  ctx.font = 'bold 20px monospace';
+  ctx.fillStyle = cA(0.95);
+  ctx.fillText(CONFIG.nome, xe, ye);
+  ctx.font = '11px monospace';
+  ctx.fillStyle = cA(0.6);
+  ctx.fillText('SISTEMA DE ASSISTÊNCIA', xe, ye + 18);
+  ctx.strokeStyle = cA(0.5);
+  ctx.beginPath();
+  ctx.moveTo(xe, ye + 30);
+  ctx.lineTo(xe + 220, ye + 30);
+  ctx.stroke();
+
+  ctx.font = '12px monospace';
+  ctx.fillStyle = entradaAtiva ? cA(0.95) : cB(0.95);
+  ctx.fillText(entradaAtiva ? 'ENTRADA DE ÁUDIO: ATIVA' : 'ENTRADA DE ÁUDIO: AGUARDANDO', xe, ye + 54);
+  ctx.fillStyle = cA(0.8);
+  ctx.fillText('NÍVEL DE VOZ: ' + String(Math.round(nivel * 100)).padStart(3, '0') + '%', xe, ye + 74);
+
+  barraHud(xe, ye + 110, 220, nivel, 'SINAL DE ÁUDIO');
+  barraHud(xe, ye + 150, 220, entradaAtiva ? 1 : 0.04, 'MICROFONE');
+  barraHud(xe, ye + 190, 220, vozAtiva ? 1 : 0.04, 'RECONHECIMENTO DE VOZ');
+
+  // Lado direito
+  const xd = w - 260, yd = 90;
+  const agoraData = new Date();
+  ctx.font = 'bold 26px monospace';
+  ctx.fillStyle = cA(0.95);
+  ctx.fillText(agoraData.toLocaleTimeString('pt-BR'), xd, yd);
+  ctx.font = '11px monospace';
+  ctx.fillStyle = cA(0.6);
+  ctx.fillText(agoraData.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' }).toUpperCase(), xd, yd + 18);
+  ctx.strokeStyle = cA(0.5);
+  ctx.beginPath();
+  ctx.moveTo(xd, yd + 30);
+  ctx.lineTo(xd + 220, yd + 30);
+  ctx.stroke();
+
+  ctx.font = '12px monospace';
+  hexLinhas.forEach((linha, i) => {
+    ctx.fillStyle = cA(0.3 + (i % 3) * 0.15);
+    ctx.fillText(linha, xd, yd + 58 + i * 18);
+  });
+
+  // Texto no rodapé
+  ctx.font = '11px monospace';
+  ctx.fillStyle = cA(0.5);
+  ctx.fillText('PROTOCOLO DE VOZ  //  v1.0', 40, h - 36);
+  ctx.textAlign = 'right';
+  ctx.fillText('SINCRONIZADO', w - 40, h - 36);
+  ctx.restore();
+}
+
+// Onda do áudio na parte de baixo
+function desenharOnda() {
+  const w = cv.width, h = cv.height;
+  const larg = Math.min(640, w * 0.5);
+  const x0 = (w - larg) / 2;
+  const y0 = h - 54;
+  ctx.save();
+  ctx.shadowColor = cA(1);
+  ctx.shadowBlur = 8;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = cA(0.85);
+  ctx.beginPath();
+  const passos = 160;
+  for (let i = 0; i <= passos; i++) {
+    const p = i / passos;
+    const idx = buffer ? Math.floor(p * (buffer.length - 1)) : 0;
+    const amostra = buffer ? buffer[idx] : 0;
+    const janela = Math.sin(p * Math.PI);   // suaviza as pontas
+    const y = y0 + amostra * 70 * parseFloat(sliderSens.value) * 0.5 * janela;
+    if (i === 0) ctx.moveTo(x0, y); else ctx.lineTo(x0 + p * larg, y);
+  }
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = cA(0.25);
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x0 + larg, y0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Cantos (brackets) da tela
+function desenharCantos() {
+  const w = cv.width, h = cv.height, m = 20, c = 44;
+  ctx.save();
+  ctx.strokeStyle = cA(0.7);
+  ctx.lineWidth = 2;
+  ctx.shadowColor = cA(1);
+  ctx.shadowBlur = 6;
+  [[m, m, 1, 1], [w - m, m, -1, 1], [m, h - m, 1, -1], [w - m, h - m, -1, -1]].forEach(([x, y, sx, sy]) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y + sy * c);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + sx * c, y);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+/* =========================================================
+   LOOP PRINCIPAL
+   ========================================================= */
+function quadro(agora) {
+  atualizarNivel();
+  atualizarOlhar(agora);
+  const t = agora / 1000;
+
+  const cx = cv.width / 2;
+  const cy = cv.height / 2;
+  const R = Math.min(cv.width, cv.height) * 0.42;   // raio do anel externo
+  const k = R * 0.5;                                // tamanho do rosto
+
+  desenharFundo(t);
+  desenharBarras(cx, cy, R, t);
+  desenharAneis(cx, cy, R, t);
+  desenharRosto(cx, cy, k, agora);
+  desenharPaineis(agora);
+  desenharOnda();
+  desenharCantos();
+  renderizarMiniPlayer();
+
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+
+/* =========================================================
+   J.A.R.V.I.S. — VOZ, COMANDOS E CONVERSA
+   ========================================================= */
+const btnVoz = document.getElementById('btnVoz');
+const conversa = document.getElementById('conversa');
+const comandoTexto = document.getElementById('comandoTexto');
+const btnEnviar = document.getElementById('btnEnviar');
+const acaoPendente = document.getElementById('acaoPendente');
+const acaoDescricao = document.getElementById('acaoDescricao');
+const btnExecutarAcao = document.getElementById('btnExecutarAcao');
+
+const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+let reconhecimento = null;
+let desejaOuvir = false;
+let linkPendente = '';
+let historicoConversa = [];
+let vozSilenciada = false;
+let falandoAgora = false;
+
+function adicionarMensagem(remetente, mensagem, tipo = 'assistente') {
+  const item = document.createElement('div');
+  item.className = 'msg ' + (tipo === 'usuario' ? 'usuario' : '');
+  const rotulo = document.createElement('strong');
+  rotulo.textContent = remetente + ': ';
+  const corpo = document.createElement('span');
+  corpo.textContent = mensagem;
+  item.append(rotulo, corpo);
+  conversa.appendChild(item);
+  while (conversa.children.length > 18) conversa.removeChild(conversa.firstChild);
+  conversa.scrollTop = conversa.scrollHeight;
+}
+
+function falar(mensagem) {
+  if (vozSilenciada || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const fala = new SpeechSynthesisUtterance(mensagem);
+  fala.lang = 'pt-BR';
+  fala.rate = 0.96;
+  fala.pitch = 1.02;
+  fala.volume = 0.95;
+  const vozes = window.speechSynthesis.getVoices();
+  const vozPt = vozes.find(v => /^pt-BR$/i.test(v.lang)) || vozes.find(v => /^pt/i.test(v.lang));
+  if (vozPt) fala.voice = vozPt;
+
+  // Pausa a escuta enquanto a assistente fala, evitando que ela reconheça a própria voz.
+  if (desejaOuvir && reconhecimento) {
+    falandoAgora = true;
+    try { reconhecimento.stop(); } catch (e) {}
+  }
+  const retomar = () => {
+    falandoAgora = false;
+    if (desejaOuvir && reconhecimento) {
+      window.setTimeout(() => {
+        if (desejaOuvir && reconhecimento && !vozAtiva) {
+          try { reconhecimento.start(); } catch (e) { /* já está iniciando */ }
+        }
+      }, 300);
+    }
+  };
+  fala.onend = retomar;
+  fala.onerror = retomar;
+  window.speechSynthesis.speak(fala);
+}
+
+function responder(mensagem, falarResposta = true) {
+  adicionarMensagem(CONFIG.nome, mensagem, 'assistente');
+  setStatus(mensagem.length > 58 ? mensagem.slice(0, 55) + '...' : mensagem);
+  if (falarResposta) falar(mensagem);
+}
+
+function prepararLink(url, descricao) {
+  linkPendente = url;
+  acaoDescricao.textContent = descricao;
+  btnExecutarAcao.textContent = 'Abrir em nova aba';
+  acaoPendente.style.display = 'block';
+}
+
+btnExecutarAcao.addEventListener('click', () => {
+  if (!linkPendente) return;
+  const novaAba = window.open(linkPendente, '_blank', 'noopener,noreferrer');
+  if (!novaAba) {
+    responder('O navegador bloqueou a nova aba. Permita pop-ups para este arquivo ou copie o endereço pela barra do navegador.', false);
+    return;
+  }
+  acaoPendente.style.display = 'none';
+  linkPendente = '';
+});
+
+function normalizar(texto) {
+  return texto.toLocaleLowerCase('pt-BR')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,!?;:]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function horaAtual() {
+  return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function dataAtual() {
+  return new Date().toLocaleDateString('pt-BR', {
+    weekday: 'long', day: '2-digit', month: 'long', year: 'numeric'
+  });
+}
+
+function executarComandoLocal(textoOriginal) {
+  const texto = normalizar(textoOriginal);
+
+  if (!texto) return true;
+
+  if (/(^| )(ajuda|quais comandos|o que voce sabe fazer)( |$)/.test(texto)) {
+    responder('Posso informar a hora e a data, explicar quem sou, pesquisar na internet, preparar links para sites e abrir o Claude. Para perguntas gerais e conversas inteligentes, preciso estar conectada a uma API de IA.');
+    return true;
+  }
+
+  if (/(que horas|hora agora|horario atual|me diga a hora)/.test(texto)) {
+    responder('Agora são ' + horaAtual() + '.');
+    return true;
+  }
+
+  if (/(qual a data|que dia e hoje|data de hoje|dia de hoje)/.test(texto)) {
+    responder('Hoje é ' + dataAtual() + '.');
+    return true;
+  }
+
+  if (/(quem e voce|se apresente|o que e voce)/.test(texto)) {
+    responder('Sou a J.A.R.V.I.S., sua assistente pessoal em versão experimental. Consigo reconhecer comandos de voz, falar respostas, acompanhar o áudio e executar algumas ações no navegador.');
+    return true;
+  }
+
+  if (/(fique em silencio|modo silencioso|silenciar sua voz)/.test(texto)) {
+    vozSilenciada = true;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    responder('Modo silencioso ativado.', false);
+    return true;
+  }
+
+  if (/(volte a falar|ativar sua voz|reativar voz|tirar silencio)/.test(texto)) {
+    vozSilenciada = false;
+    responder('Voz reativada.');
+    return true;
+  }
+
+  if (/(limpar conversa|limpe a conversa|apagar mensagens)/.test(texto)) {
+    conversa.replaceChildren();
+    responder('Conversa limpa.');
+    return true;
+  }
+
+  if (/(abrir claude|iniciar claude)/.test(texto)) {
+    prepararLink(CONFIG.urlClaude, 'Claude pronto para abrir. Clique abaixo para continuar.');
+    responder('Preparei o Claude para você. Clique no botão que apareceu no painel para abrir.');
+    return true;
+  }
+
+  if (/(abrir youtube|ir para youtube)/.test(texto)) {
+    prepararLink('https://www.youtube.com/', 'YouTube pronto para abrir.');
+    responder('Preparei o YouTube. Clique no botão para abrir.');
+    return true;
+  }
+
+  if (/(abrir google|ir para google)/.test(texto)) {
+    prepararLink('https://www.google.com/', 'Google pronto para abrir.');
+    responder('Preparei o Google. Clique no botão para abrir.');
+    return true;
+  }
+
+  if (/(abrir github|ir para github)/.test(texto)) {
+    prepararLink('https://github.com/', 'GitHub pronto para abrir.');
+    responder('Preparei o GitHub. Clique no botão para abrir.');
+    return true;
+  }
+
+  const pesquisa = textoOriginal.match(/(?:pesquise|pesquisar|procure|buscar|busque)\s+(?:na internet\s+)?(.+)/i);
+  if (pesquisa && pesquisa[1]) {
+    const consulta = pesquisa[1].trim();
+    prepararLink('https://www.google.com/search?q=' + encodeURIComponent(consulta), 'Pesquisa pronta: ' + consulta);
+    responder('Encontrei o pedido de pesquisa. Clique no botão para abrir os resultados.');
+    return true;
+  }
+
+  if (/(miniplayer|mini player)/.test(texto)) {
+    abrirMiniPlayer();
+    responder('Abrindo meu miniplayer.');
+    return true;
+  }
+
+  if (/(tela cheia|modo tela cheia)/.test(texto)) {
+    responder('Para ativar a tela cheia, pressione a tecla F.');
+    return true;
+  }
+
+  if (/(obrigado|obrigada|valeu)/.test(texto)) {
+    responder('À disposição.');
+    return true;
+  }
+
+  return false;
+}
+
+async function consultarIA(mensagem) {
+  if (!CONFIG.endpointIA) return null;
+  const resposta = await fetch(CONFIG.endpointIA, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: mensagem, history: historicoConversa.slice(-10) })
+  });
+  if (!resposta.ok) throw new Error('O servidor de IA respondeu com o código ' + resposta.status + '.');
+  const dados = await resposta.json();
+  if (typeof dados.reply !== 'string' || !dados.reply.trim()) {
+    throw new Error('A resposta do servidor não contém o campo "reply".');
+  }
+  return dados.reply.trim();
+}
+
+async function processarMensagem(mensagem) {
+  const texto = String(mensagem || '').trim();
+  if (!texto) return;
+  adicionarMensagem('Você', texto, 'usuario');
+  historicoConversa.push({ role: 'user', content: texto });
+  historicoConversa = historicoConversa.slice(-10);
+
+  if (executarComandoLocal(texto)) return;
+
+  if (CONFIG.endpointIA) {
+    setStatus('Consultando a inteligência artificial...');
+    try {
+      const resposta = await consultarIA(texto);
+      historicoConversa.push({ role: 'assistant', content: resposta });
+      historicoConversa = historicoConversa.slice(-10);
+      responder(resposta);
+    } catch (erro) {
+      responder('Não consegui acessar a inteligência artificial. ' + erro.message);
+    }
+    return;
+  }
+
+  responder('Ainda não estou conectada a uma inteligência artificial. Posso executar comandos básicos. Para conversar sobre qualquer assunto, configure um backend seguro em CONFIG.endpointIA.');
+}
+
+function iniciarReconhecimento() {
+  if (!SpeechRecognitionAPI) {
+    responder('Este navegador não oferece reconhecimento de voz. Experimente usar uma versão atualizada do Google Chrome ou Microsoft Edge.');
+    return;
+  }
+  if (desejaOuvir) return;
+
+  reconhecimento = new SpeechRecognitionAPI();
+  reconhecimento.lang = 'pt-BR';
+  reconhecimento.continuous = true;
+  reconhecimento.interimResults = false;
+  reconhecimento.maxAlternatives = 1;
+
+  reconhecimento.onstart = () => {
+    vozAtiva = true;
+    btnVoz.classList.add('ativo');
+    btnVoz.textContent = 'Desativar comandos de voz';
+    setStatus('J.A.R.V.I.S. ouvindo em português...');
+  };
+
+  reconhecimento.onresult = (evento) => {
+    for (let i = evento.resultIndex; i < evento.results.length; i++) {
+      if (evento.results[i].isFinal) {
+        const reconhecido = evento.results[i][0].transcript.trim();
+        if (reconhecido) processarMensagem(reconhecido);
+      }
+    }
+  };
+
+  reconhecimento.onerror = (evento) => {
+    if (evento.error === 'no-speech') return;
+    if (evento.error === 'not-allowed' || evento.error === 'service-not-allowed') {
+      desejaOuvir = false;
+      vozAtiva = false;
+      atualizarBotaoVoz();
+      setStatus('Permissão de microfone ou serviço de voz negado.');
+      return;
+    }
+    if (evento.error === 'audio-capture') {
+      setStatus('Nenhum microfone disponível para reconhecimento.');
+      return;
+    }
+    setStatus('Falha no reconhecimento: ' + evento.error);
+  };
+
+  reconhecimento.onend = () => {
+    vozAtiva = false;
+    if (desejaOuvir && !falandoAgora) {
+      // Alguns navegadores encerram o reconhecimento após períodos curtos; reinicia enquanto solicitado.
+      window.setTimeout(() => {
+        if (desejaOuvir && reconhecimento && !falandoAgora) {
+          try { reconhecimento.start(); } catch (e) { /* já está iniciando */ }
+        }
+      }, 350);
+    } else if (!desejaOuvir) {
+      atualizarBotaoVoz();
+      setStatus('Reconhecimento de voz desligado.');
+    }
+  };
+
+  desejaOuvir = true;
+  try {
+    reconhecimento.start();
+  } catch (erro) {
+    desejaOuvir = false;
+    atualizarBotaoVoz();
+    setStatus('Não foi possível iniciar o reconhecimento. Tente novamente.');
+  }
+}
+
+function pararReconhecimento() {
+  desejaOuvir = false;
+  vozAtiva = false;
+  if (reconhecimento) {
+    try { reconhecimento.stop(); } catch (e) { /* já estava parado */ }
+  }
+  atualizarBotaoVoz();
+  setStatus('Reconhecimento de voz desligado.');
+}
+
+function atualizarBotaoVoz() {
+  btnVoz.classList.toggle('ativo', desejaOuvir);
+  btnVoz.textContent = desejaOuvir ? 'Desativar comandos de voz' : 'Ativar comandos de voz';
+}
+
+btnVoz.addEventListener('click', () => {
+  if (desejaOuvir) pararReconhecimento();
+  else iniciarReconhecimento();
+});
+
+/* =========================================================
+   MINI-PLAYER FLUTUANTE / PICTURE-IN-PICTURE
+   ========================================================= */
+function estadoMiniPlayer() {
+  if (desejaOuvir) return 'COMANDOS DE VOZ ATIVOS';
+  if (entradaAtiva) return 'MICROFONE ATIVO';
+  return 'SISTEMA EM ESPERA';
+}
+
+function desenharQuadroMini(canvas, contexto) {
+  if (!canvas || !contexto || !cv.width || !cv.height) return;
+  const w = canvas.width, h = canvas.height;
+  contexto.clearRect(0, 0, w, h);
+  contexto.fillStyle = '#000308';
+  contexto.fillRect(0, 0, w, h);
+
+  // Recorta a região central para manter o rosto e os anéis legíveis no formato compacto.
+  const lado = Math.min(cv.width, cv.height) * 0.98;
+  const sx = (cv.width - lado) / 2;
+  const sy = (cv.height - lado) / 2;
+  const escala = Math.min(w / lado, h / lado);
+  const dw = lado * escala;
+  const dh = lado * escala;
+  contexto.drawImage(cv, sx, sy, lado, lado, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
+
+function sincronizarMiniPlayer() {
+  const estado = estadoMiniPlayer();
+  if (miniFallbackStatus && miniFallbackStatus.textContent !== estado) {
+    miniFallbackStatus.textContent = estado;
+  }
+  if (janelaMiniPlayer && !janelaMiniPlayer.closed) {
+    const status = janelaMiniPlayer.document.getElementById('miniPipStatus');
+    const voz = janelaMiniPlayer.document.getElementById('miniPipVoz');
+    const mic = janelaMiniPlayer.document.getElementById('miniPipMic');
+    if (status && status.textContent !== estado) status.textContent = estado;
+    if (voz) voz.textContent = desejaOuvir ? 'VOZ: ON' : 'VOZ: OFF';
+    if (mic) mic.textContent = entradaAtiva ? 'MIC: ON' : 'MIC: OFF';
+  }
+  const vozFallback = document.getElementById('miniFallbackVoz');
+  const micFallback = document.getElementById('miniFallbackMic');
+  if (vozFallback) vozFallback.classList.toggle('ativo', desejaOuvir);
+  if (micFallback) micFallback.classList.toggle('ativo', entradaAtiva);
+}
+
+function renderizarMiniPlayer() {
+  if (janelaMiniPlayer && !janelaMiniPlayer.closed && canvasMiniPlayer && contextoMiniPlayer) {
+    desenharQuadroMini(canvasMiniPlayer, contextoMiniPlayer);
+  }
+  if (miniFallback.classList.contains('aberto')) {
+    desenharQuadroMini(miniFallbackCanvas, miniFallbackCtx);
+  }
+  sincronizarMiniPlayer();
+}
+
+function fecharMiniPlayer({mostrarPainel = false} = {}) {
+  if (janelaMiniPlayer && !janelaMiniPlayer.closed) janelaMiniPlayer.close();
+  janelaMiniPlayer = null;
+  canvasMiniPlayer = null;
+  contextoMiniPlayer = null;
+  miniFallback.classList.remove('aberto');
+  miniFallback.setAttribute('aria-hidden', 'true');
+  if (mostrarPainel) {
+    painel.classList.remove('oculto', 'idle');
+    window.focus();
+  }
+}
+
+function abrirMiniPlayerFallback() {
+  miniFallback.classList.add('aberto');
+  miniFallback.setAttribute('aria-hidden', 'false');
+  painel.classList.add('idle');
+  setStatus('Miniplayer aberto nesta página. Arraste pela barra superior para mover.');
+}
+
+async function abrirMiniPlayer() {
+  if (janelaMiniPlayer && !janelaMiniPlayer.closed) {
+    janelaMiniPlayer.focus();
+    return;
+  }
+
+  // O modo Document Picture-in-Picture cria uma janela flutuante sobre outros aplicativos.
+  if (!('documentPictureInPicture' in window) || !window.documentPictureInPicture.requestWindow) {
+    abrirMiniPlayerFallback();
+    return;
+  }
+
+  try {
+    const pip = await window.documentPictureInPicture.requestWindow({ width: 360, height: 390 });
+    janelaMiniPlayer = pip;
+    pip.document.title = 'J.A.R.V.I.S. — Mini-player';
+
+    const estilo = pip.document.createElement('style');
+    estilo.textContent = `
+      * { box-sizing:border-box; }
+      html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#000308; color:#8feaff;
+        font-family:system-ui,Arial,sans-serif; }
+      body { display:flex; flex-direction:column; padding:8px; gap:6px; }
+      header { min-height:28px; display:flex; align-items:center; justify-content:space-between; gap:6px;
+        font:600 11px monospace; letter-spacing:1.2px; }
+      header span { opacity:.55; }
+      #miniPipCanvas { display:block; flex:1; width:100%; min-height:0; border:1px solid rgba(40,210,255,.28);
+        border-radius:9px; background:#000308; }
+      footer { display:flex; align-items:center; justify-content:space-between; gap:5px; min-height:34px; }
+      #miniPipStatus { font:9px monospace; letter-spacing:.6px; opacity:.8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      button { border:1px solid #247e99; border-radius:5px; padding:5px 7px; background:#001723; color:#8feaff;
+        font-size:10px; cursor:pointer; }
+      button:hover { background:#063348; }
+    `;
+    pip.document.head.appendChild(estilo);
+
+    const cabecalho = pip.document.createElement('header');
+    cabecalho.innerHTML = '<div>J.A.R.V.I.S. <span>// MINI</span></div>';
+    const canvas = pip.document.createElement('canvas');
+    canvas.id = 'miniPipCanvas';
+    canvas.width = 720;
+    canvas.height = 620;
+    const rodape = pip.document.createElement('footer');
+    rodape.innerHTML = `
+      <span id="miniPipStatus">${estadoMiniPlayer()}</span>
+      <button id="miniPipVoz" type="button">VOZ: OFF</button>
+      <button id="miniPipMic" type="button">MIC: OFF</button>
+      <button id="miniPipRetornar" type="button" title="Voltar ao painel">↗</button>
+    `;
+    pip.document.body.append(cabecalho, canvas, rodape);
+
+    canvasMiniPlayer = canvas;
+    contextoMiniPlayer = canvas.getContext('2d');
+    pip.document.getElementById('miniPipVoz').addEventListener('click', () => btnVoz.click());
+    pip.document.getElementById('miniPipMic').addEventListener('click', () => btnMic.click());
+    pip.document.getElementById('miniPipRetornar').addEventListener('click', () => {
+      fecharMiniPlayer({mostrarPainel: true});
+    });
+    pip.addEventListener('pagehide', () => {
+      if (janelaMiniPlayer === pip) {
+        janelaMiniPlayer = null;
+        canvasMiniPlayer = null;
+        contextoMiniPlayer = null;
+        painel.classList.remove('oculto', 'idle');
+      }
+    });
+    painel.classList.add('idle');
+    setStatus('Miniplayer flutuante aberto. O rosto continuará animado nesta janela.');
+    renderizarMiniPlayer();
+  } catch (erro) {
+    // Permissões, contexto inseguro ou restrições do navegador: usa o mini-player interno.
+    abrirMiniPlayerFallback();
+  }
+}
+
+btnMiniPlayer.addEventListener('click', abrirMiniPlayer);
+document.getElementById('miniFallbackVoz').addEventListener('click', () => btnVoz.click());
+document.getElementById('miniFallbackMic').addEventListener('click', () => btnMic.click());
+document.getElementById('miniFallbackRetornar').addEventListener('click', () => fecharMiniPlayer({mostrarPainel: true}));
+document.getElementById('miniFallbackFechar').addEventListener('click', () => fecharMiniPlayer({mostrarPainel: true}));
+
+// Permite mover o mini-player interno pela barra superior.
+const miniFallbackHeader = document.getElementById('miniFallbackHeader');
+let arrastoMini = null;
+miniFallbackHeader.addEventListener('pointerdown', (evento) => {
+  if (evento.target.closest('button')) return;
+  const ret = miniFallback.getBoundingClientRect();
+  arrastoMini = { x: evento.clientX - ret.left, y: evento.clientY - ret.top };
+  miniFallbackHeader.setPointerCapture(evento.pointerId);
+});
+miniFallbackHeader.addEventListener('pointermove', (evento) => {
+  if (!arrastoMini) return;
+  miniFallback.style.left = Math.max(0, Math.min(innerWidth - miniFallback.offsetWidth, evento.clientX - arrastoMini.x)) + 'px';
+  miniFallback.style.top = Math.max(0, Math.min(innerHeight - miniFallback.offsetHeight, evento.clientY - arrastoMini.y)) + 'px';
+  miniFallback.style.right = 'auto';
+  miniFallback.style.bottom = 'auto';
+});
+function terminarArrastoMini() { arrastoMini = null; }
+miniFallbackHeader.addEventListener('pointerup', terminarArrastoMini);
+miniFallbackHeader.addEventListener('pointercancel', terminarArrastoMini);
+
+btnEnviar.addEventListener('click', () => {
+  const mensagem = comandoTexto.value.trim();
+  if (!mensagem) return;
+  comandoTexto.value = '';
+  processarMensagem(mensagem);
+});
+
+comandoTexto.addEventListener('keydown', (evento) => {
+  if (evento.key === 'Enter') {
+    evento.preventDefault();
+    btnEnviar.click();
+  }
+});
+
+// Carrega as vozes disponíveis quando o navegador terminar de disponibilizá-las.
+if ('speechSynthesis' in window) {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+}
+
+/* =========================================================
+   TECLAS: F = tela cheia, H = esconder painel, ESC = mostrar
+   ========================================================= */
+document.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT')) return;
+  const tecla = e.key.toLowerCase();
+  if (tecla === 'f') {
+    if (!document.fullscreenElement) {
+      const pedido = document.documentElement.requestFullscreen();
+      if (pedido && pedido.catch) pedido.catch(() => setStatus('O navegador não permitiu a tela cheia.'));
+    } else if (document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+  if (tecla === 'h') painel.classList.add('oculto');
+  if (tecla === 'escape') painel.classList.remove('oculto');
+});
+
+window.addEventListener('beforeunload', () => {
+  pararStreamAtual();
+  if (reconhecimento) {
+    desejaOuvir = false;
+    try { reconhecimento.stop(); } catch (e) {}
+  }
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+});
+
+</script>
+</body>
+</html>
